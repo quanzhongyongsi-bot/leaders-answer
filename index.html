@@ -2358,8 +2358,8 @@ function renderProfile(step){
     h += '<label class="fl">6人以上・正確な人数はこちら</label><input type="number" id="pfStaff" min="0" step="1" value="'+(d.staffCount===null||d.staffCount===undefined?'':d.staffCount)+'" placeholder="例: 8">';
   } else if(step===3){
     h += '<h1 class="page">勤務時間は</h1><p class="lead">「指標」のページのスケジュール表の土台になります。</p>';
-    h += '<label class="fl">開始</label><input type="time" id="pfStart" value="'+esc(d.workStart||'')+'">';
-    h += '<label class="fl">終了</label><input type="time" id="pfEnd" value="'+esc(d.workEnd||'')+'">';
+    h += '<label class="fl">開始</label><input type="time" id="pfStart" value="'+esc(d.workStart||'09:00')+'">';
+    h += '<label class="fl">終了</label><input type="time" id="pfEnd" value="'+esc(d.workEnd||'18:00')+'">';
     h += '<label class="fl">勤務の形（当てはまるもの）</label>';
     h += '<button class="opt'+(d.shift?' sel':'')+'" id="tgShift">交代勤務・夜勤がある</button>';
     h += '<button class="opt'+(d.oncall?' sel':'')+'" id="tgOncall">当直・オンコールがある</button>';
