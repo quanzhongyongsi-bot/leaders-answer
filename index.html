@@ -220,6 +220,23 @@ body.hasbg nav.tabs button{
   color:#ffffff; font-weight:700;
   text-shadow:1px 0 0 #d40000, -1px 0 0 #d40000, 0 1px 0 #d40000, 0 -1px 0 #d40000, 1px 1px 0 #d40000, -1px 1px 0 #d40000, 1px -1px 0 #d40000, -1px -1px 0 #d40000, 0 2px 6px rgba(120,0,0,.5);
 }
+
+/* ==== 段階B 2026-12-01: 今日カード／スケジュール表／完了タブ ==== */
+#main .todaycard{border:2px solid #7fb98a; background:#eef7ee;}
+body.hasbg #main .todaycard{background:rgba(238,247,238,.96);}
+.tc-focus{font-size:1.06rem; font-weight:700; margin:4px 0 8px;}
+.advbox{background:#ffffff; border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-top:10px;}
+.advreason{font-size:.82rem; color:var(--sub); margin-top:6px; line-height:1.5;}
+.schedrow{border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin:8px 0; background:var(--card);}
+.schedrow.done{opacity:.78;}
+.schedhead{cursor:pointer;}
+.schedtime{font-weight:700; font-size:.92rem;}
+.schedsum{font-size:.9rem; margin-left:10px;}
+.slotdetail{margin-top:10px; border-top:1px dashed var(--line); padding-top:10px;}
+.chip{display:inline-block; border:1px solid var(--navy); background:#fff; color:var(--navy); border-radius:999px; padding:7px 13px; font-size:.82rem; margin:0 6px 8px 0; cursor:pointer; font-family:var(--sans);}
+.chip.on{background:var(--navy); color:#fff;}
+.advtab{display:block; width:100%; text-align:center; border:none; border-radius:10px; padding:9px 12px; margin:-2px 0 10px; color:#fff; font-size:.85rem; font-weight:700; font-family:var(--sans); cursor:pointer; box-shadow:0 2px 6px rgba(20,24,50,.25);}
+
 </style>
 </head>
 <body>
@@ -1784,7 +1801,9 @@ function pickMorning(){
     return TYPES.indexOf(a) - TYPES.indexOf(b);
   });
   const pick = sorted[0];
+  const __pf = morning.focus;
   morning = {date: td, typeId: pick.id};
+  if(__pf && __pf.date===td) morning.focus = __pf;
   save(K.morning, morning);
   rotation.shown[pick.id] = td;
   save(K.rotation, rotation);
@@ -1830,19 +1849,273 @@ let typeReturn = {view:'today', arg:null};
 function bindTypeCards(scope, ret){
   scope.querySelectorAll('[data-open-type]').forEach(el=>{ el.addEventListener('click', ()=>{ typeReturn = ret || {view:'today', arg:null}; go('type', el.dataset.openType); }); });
 }
+/* ================= 段階B（2026-12-01）: 今日カード／一言アドバイス／スケジュール表／完了タブ ================= */
+/* 音声入力の保険案（設計案§7）: PWAスタンドアロン表示では音声ボタンを出さず、手入力のみにする */
+const SB_STANDALONE = !!((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone);
+const SB_VOICE = !SB_STANDALONE && !!((window.SpeechRecognition || window.webkitSpeechRecognition));
+const SCENE_COLORS = {meeting:'#2f6fb2', one_on_one:'#2e9e5f', feedback_correction:'#d97706', coaching_guidance:'#7c5cbf', claim_customer:'#b03a5b', morning_briefing:'#c78f06', night_review:'#3b4a8c'};
+const SCENE_KW = {
+  meeting:['会議','打ち合わせ','打合せ','ミーティング','会合','役員会'],
+  one_on_one:['1on1','面談','個別','個人面談'],
+  feedback_correction:['注意','叱','ミス','失敗','指摘'],
+  coaching_guidance:['教育','育成','新人','教える','研修','指導'],
+  claim_customer:['クレーム','苦情','お客様','お客','カスハラ','謝罪','トラブル'],
+  morning_briefing:['朝礼','申し送り','申送','ブリーフィング','朝の会'],
+  night_review:['振り返り','反省']
+};
+const IC_MEMO = 'data:image/svg+xml;utf8,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%20100%20100%27%3E%3Crect%20width=%27100%27%20height=%27100%27%20rx=%2722%27%20fill=%27%230e7c86%27/%3E%3Crect%20x=%2728%27%20y=%2720%27%20width=%2736%27%20height=%2748%27%20rx=%274%27%20fill=%27%23fff%27/%3E%3Cpath%20d=%27M35%2034h22M35%2044h22M35%2054h14%27%20stroke=%27%230e7c86%27%20stroke-width=%274.5%27%20stroke-linecap=%27round%27/%3E%3Cpath%20d=%27M58%2062l14-14%206%206-14%2014-9%203z%27%20fill=%27%23ffd166%27%20stroke=%27%23fff%27%20stroke-width=%272.5%27%20stroke-linejoin=%27round%27/%3E%3C/svg%3E';
+let sbEditFocus = false, sbOpenHour = null, sbTabHour = null, sbMemoOpen = false;
+
+function sbMicHTML(id){ return SB_VOICE ? micBtnHTML(id) : ''; }
+function sbFocus(){ const f = morning && morning.focus; return (f && f.date===todayStr() && f.text) ? f : null; }
+function sbTimeMin(s){ const m = /^(\d{1,2}):(\d{2})/.exec(s||''); return m ? (+m[1])*60 + (+m[2]) : null; }
+function sbRender(){ const y = window.scrollY; go('today'); window.scrollTo(0, y); }
+function sbHasAnyRecord(){ return Object.keys(records).some(ds=>records[ds] && records[ds].review); }
+function sbTypeKeywords(t){
+  const kws = new Set(SCENE_KW[t.scene]||[]);
+  if(SCENE_LABEL[t.scene]) kws.add(SCENE_LABEL[t.scene]);
+  (t.name||'').replace(/[（）()・／\/「」]/g,' ').split(/\s+/).forEach(w=>{ if(w.length>=2) kws.add(w); });
+  return [...kws];
+}
+function sbMatchCount(text, kws){ let n=0; if(!text) return 0; kws.forEach(k=>{ if(k && text.indexOf(k)>=0) n++; }); return n; }
+function sbPastSceneDays(scene){
+  const out = [];
+  Object.keys(records).sort().reverse().forEach(ds=>{
+    if(ds>=todayStr()) return;
+    const r = records[ds]; if(!r || !r.review) return;
+    const mt = r.morningTypeId ? TYPE_BY_ID[r.morningTypeId] : null;
+    if((mt && mt.scene===scene) || (r.scenesViewed||[]).indexOf(scene)>=0) out.push({ds:ds, r:r, mt:mt});
+  });
+  return out;
+}
+/* 一言アドバイス生成（設計案§4: ルールベース。理由を付けられない助言は出さない） */
+function sbGenAdvice(text){
+  const cands = morningCandidates();
+  if(!cands.length) return null;
+  const focusItems = (focusData && focusData.items) || [];
+  let best = null;
+  cands.forEach(t=>{
+    const kws = sbTypeKeywords(t);
+    let score = 0;
+    const n1 = sbMatchCount(text, kws);
+    if(n1>0) score += n1*3;
+    let fHit = null;
+    focusItems.forEach(fi=>{ if(!fHit && sbMatchCount(fi, kws)>0) fHit = fi; });
+    if(fHit) score += 2;
+    const past = sbPastSceneDays(t.scene);
+    if(past.length) score += 100;
+    if(score>0 && (!best || score>best.score)) best = {t:t, score:score, n1:n1, fHit:fHit, past:past};
+  });
+  if(best){
+    const reasons = [];
+    if(best.past.length) reasons.push('あなたの記録に、同じ場面（'+(SCENE_LABEL[best.t.scene]||'')+'）の対応メモがあります');
+    if(best.n1>0) reasons.push('今朝の重点事項「'+text+'」から');
+    if(best.fHit) reasons.push('あなたの重点事項「'+best.fHit+'」から');
+    return {type:best.t, reason:reasons.slice(0,2).join('／'), fromRecord:best.past.length>0, level:(best.past.length?'高':'中')};
+  }
+  const mt = (morning && morning.date===todayStr() && morning.typeId) ? TYPE_BY_ID[morning.typeId] : null;
+  if(mt) return {type:mt, reason:'今朝の重点事項からは特定の場面に結びつかなかったため、あなたの関心・職種から選んだ「今日の型」を表示しています', fromRecord:false, level:null};
+  return null;
+}
+function sbAdviceHTML(f){
+  const t = f.adviceId ? TYPE_BY_ID[f.adviceId] : null;
+  if(!t) return '';
+  let h = '<div class="advbox"><div class="kicker">今日の一言アドバイス</div>'
+    + '<div class="tname" style="font-size:1rem;">'+esc(t.name)+'</div>';
+  if(t.situation) h += '<p style="margin:8px 0;">'+esc(t.situation)+'</p>';
+  if(f.level) h += '<p class="small" style="margin:4px 0;">起こりやすさ: '+esc(f.level)+'</p>';
+  h += '<div>'+gradeBadges(t)+'</div>'
+    + '<div class="advreason">なぜこの助言か: '+esc(f.reason||'')+'</div>'
+    + '<div class="advreason">出典: '+esc(t.source||'')+'</div>';
+  if(f.fromRecord) h += '<div class="advreason">最近のあなたの記録を反映しています。</div>';
+  else if(!sbHasAnyRecord()) h += '<div class="advreason">記録が貯まると、あなたの実績に合わせた助言に変わります。</div>';
+  h += '<button class="chip" id="sbAdvOpen" style="margin-top:8px;">型を詳しく見る</button></div>';
+  return h;
+}
+function sbSaveFocus(){
+  const inp = document.getElementById('sbFocusInp');
+  const text = inp ? (inp.value||'').trim() : '';
+  if(!text){ toast('重点事項を入力してください'); return; }
+  pickMorning();
+  const adv = sbGenAdvice(text);
+  morning.focus = {date:todayStr(), text:text, adviceId:(adv?adv.type.id:null), reason:(adv?adv.reason:''), fromRecord:(adv?adv.fromRecord:false), level:(adv?adv.level:null)};
+  save(K.morning, morning);
+  sbEditFocus = false;
+  toast('今日の重点事項を保存しました');
+  sbRender();
+}
+/* ---------- スケジュール表（設計案§2-3／§6: la_schedule） ---------- */
+function sbHours(){
+  if(!profile || !profile.workStart || !profile.workEnd) return [];
+  const s = sbTimeMin(profile.workStart), e = sbTimeMin(profile.workEnd);
+  if(s===null || e===null || e<=s) return [];
+  const hs = [];
+  for(let hh=Math.floor(s/60); hh*60<e; hh++) hs.push(hh);
+  return hs;
+}
+function sbSlot(td, hh){ const day = scheduleData[td]||{}; return day[String(hh)] || null; }
+function sbSetSlot(td, hh, patch){
+  if(!scheduleData[td]) scheduleData[td] = {};
+  const cur = scheduleData[td][String(hh)] || {scene:null, text:'', done:false, doneAt:null};
+  Object.keys(patch).forEach(k=>{ cur[k]=patch[k]; });
+  scheduleData[td][String(hh)] = cur;
+  save(K.schedule, scheduleData);
+}
+function sbSceneOptions(){
+  const opts = [], seen = new Set();
+  const pt = profile && PROF_TILES[profile.job];
+  if(pt && pt.tiles) pt.tiles.forEach(tl=>{ if(tl.scene && !seen.has(tl.label)){ seen.add(tl.label); opts.push({label:tl.label, scene:tl.scene}); } });
+  SCENES.forEach(s=>{ if(s.key!=='night_review' && !seen.has(s.label)){ seen.add(s.label); opts.push({label:s.label, scene:s.key}); } });
+  return opts;
+}
+function sbDeriveScene(text){
+  let bestScene = null, bestN = 0;
+  Object.keys(SCENE_KW).forEach(sc=>{ if(sc==='night_review') return; const n = sbMatchCount(text, SCENE_KW[sc]); if(n>bestN){ bestN = n; bestScene = sc; } });
+  return bestScene;
+}
+/* 完了タブの「記録から導くアドバイス」（設計案§5） */
+function sbSlotAdviceHTML(slot){
+  const scene = slot.scene || sbDeriveScene(slot.text||'');
+  if(!scene) return '<p class="small" style="margin:0;">場面を選ぶと、あなたの記録と照らしたアドバイスを表示します。</p>';
+  const past = sbPastSceneDays(scene);
+  let t = null;
+  const sceneTypes = morningCandidates().filter(x=>x.scene===scene);
+  if(sceneTypes.length){
+    t = sceneTypes[0];
+    let bn = -1;
+    sceneTypes.forEach(x=>{ const n = sbMatchCount(slot.text||'', sbTypeKeywords(x)); if(n>bn){ bn = n; t = x; } });
+  }
+  if(!t) t = TYPES.find(x=>x.scene===scene) || null;
+  let h = '<div class="kicker">記録から導くアドバイス</div>';
+  if(past.length){
+    const p = past[0], rv = p.r.review;
+    h += '<p style="margin:6px 0;"><strong>'+esc(dateLabel(p.ds))+'の記録</strong>';
+    if(p.mt) h += '<br>朝の型: 「'+esc(p.mt.name)+'」';
+    if(rv.score) h += '<br>実践度: '+rv.score+'／10';
+    if(rv.memo) h += '<br>相手の反応メモ: 「'+esc(rv.memo)+'」';
+    h += '</p><p class="small">あなたの記録をもとにした助言です。同じ場面（'+esc(SCENE_LABEL[scene]||'')+'）の前回の様子を踏まえています。</p>';
+  } else {
+    h += '<p class="small" style="margin:6px 0;">まだ同じ場面（'+esc(SCENE_LABEL[scene]||'')+'）の記録がありません。これは型データベースの一般的な型です。記録が貯まると、あなたの実績に合わせた助言に変わります。</p>';
+  }
+  if(t){
+    h += '<div class="tname" style="font-size:1rem;">'+esc(t.name)+'</div>';
+    if(t.situation) h += '<p style="margin:8px 0;">'+esc(t.situation)+'</p>';
+    h += '<div>'+gradeBadges(t)+'</div><div class="advreason">出典: '+esc(t.source||'')+'</div>'
+      + '<button class="chip" data-advtype="'+esc(t.id)+'" style="margin-top:8px;">型を詳しく見る</button>';
+  }
+  return h;
+}
+function sbScheduleHTML(td){
+  const hs = sbHours();
+  let h = '<h2 class="sec" id="schedSec">今日のスケジュール</h2>';
+  if(!hs.length){
+    h += '<div class="card"><p class="small" style="margin:0 0 8px;">勤務時間が未登録のため、スケジュール表は表示していません。</p><button class="chip" id="sbProfGo">プロフィールで勤務時間を入れる</button></div>';
+    return h;
+  }
+  hs.forEach(hh=>{
+    const slot = sbSlot(td, hh) || {scene:null, text:'', done:false, doneAt:null};
+    const sum = slot.text ? esc(slot.text) : (slot.scene ? esc(SCENE_LABEL[slot.scene]||'') : '<span class="small">（未入力）</span>');
+    h += '<div class="schedrow'+(slot.done?' done':'')+'"><div class="schedhead" data-hour="'+hh+'">'
+      + '<span class="schedtime">'+hh+':00〜'+(hh+1)+':00</span><span class="schedsum">'+sum+'</span>'
+      + (slot.done ? '<span class="badge" style="margin-left:8px;">完了'+(slot.doneAt?' '+esc(slot.doneAt):'')+'</span>' : '')
+      + '</div>';
+    if(sbOpenHour===hh){
+      h += '<div class="slotdetail">'
+        + '<div>' + sbSceneOptions().map(o=>'<button class="chip'+(slot.scene===o.scene && slot.text===o.label?' on':'')+'" data-scene="'+esc(o.scene)+'" data-label="'+esc(o.label)+'" data-hour="'+hh+'">'+esc(o.label)+'</button>').join('') + '</div>'
+        + '<input type="text" id="sbSlotText" value="'+esc(slot.text||'')+'" placeholder="この時間の予定を1行で">'
+        + sbMicHTML('sbSlotMic')
+        + '<div style="margin-top:10px;"><button class="chip" data-done="'+hh+'">'+(slot.done?'完了を取り消す':'完了にする')+'</button></div>'
+        + '</div>';
+    }
+    h += '</div>';
+    if(slot.done){
+      const col = SCENE_COLORS[slot.scene] || '#5b7a68';
+      h += '<button class="advtab" data-tab="'+hh+'" style="background:'+col+';">記録から導くアドバイス'+(sbTabHour===hh?'（閉じる）':'')+'</button>';
+      if(sbTabHour===hh) h += '<div class="advbox" style="margin-top:0;">'+sbSlotAdviceHTML(slot)+'</div>';
+    }
+  });
+  return h;
+}
 function renderToday(){
   const td = todayStr();
   const t = pickMorning();
+  const f = sbFocus();
+  const nowMin = (new Date()).getHours()*60 + (new Date()).getMinutes();
+  const endMin = profile ? sbTimeMin(profile.workEnd) : null;
+  const afterWork = (endMin!==null && nowMin>=endMin);
   let h = '<h1 class="page">'+esc(dateLabel(td))+'</h1>';
+  /* ---- 今日カード（状態A/B/C） ---- */
+  h += '<div class="card todaycard"><div class="kicker">今日カード</div>';
+  if(afterWork && !sbEditFocus){
+    /* 状態C: 勤務終了後。振り返りへの小さな誘導と記録ページへのリンクのみ */
+    if(f) h += '<p class="small" style="margin:4px 0;">今日の重点事項: '+esc(f.text)+'</p>';
+    h += '<p style="margin:6px 0;">今日の勤務は終了の時間です。お疲れさまでした。</p>'
+      + '<p class="small" style="margin:4px 0;">今日の振り返りは、記録のページから書けます。</p>'
+      + '<button class="chip" id="sbToRecords">記録のページへ</button>';
+  } else if(!f || sbEditFocus){
+    /* 状態A: 朝・未入力（「直す」のときは状態Bから書き換え） */
+    h += '<p style="margin:4px 0 8px; font-weight:600;">今日の重点事項は？</p>'
+      + '<textarea id="sbFocusInp" rows="2" placeholder="今日いちばん大事にしたいことを1つ書いてください">'+(sbEditFocus && f ? esc(f.text) : '')+'</textarea>'
+      + sbMicHTML('sbFocusMic')
+      + '<button class="btn" id="sbFocusSave">送信</button>';
+    if(sbEditFocus) h += '<button class="chip" id="sbFocusCancel">キャンセル</button>';
+  } else {
+    /* 状態B: 入力済み */
+    h += '<div class="small">今日の重点事項</div><div class="tc-focus">'+esc(f.text)+'</div>'
+      + '<button class="chip" id="sbFocusEdit">直す</button>'
+      + sbAdviceHTML(f)
+      + '<button class="btn" id="sbToSched">今日のスケジュールへ</button>';
+  }
+  h += '</div>';
+  /* ---- 今日のスケジュール表 ---- */
+  h += sbScheduleHTML(td);
+  /* ---- タイル3（今日の操作専用。設計案§3） ---- */
   h += '<div class="grid">'
-    + '<button class="tile" id="tlToday"><img src="'+IC_TODAY+'" alt=""><span>今日の型</span></button>'
-    + '<button class="tile" id="tlExplore"><img src="'+IC_EXPLORE+'" alt=""><span>探す・聞く</span></button>'
+    + '<button class="tile" id="tlToday"><img src="'+IC_TODAY+'" alt=""><span>今日の備え</span></button>'
     + '<button class="tile" id="tlEmergency"><img src="'+IC_EMERGENCY+'" alt=""><span>困ったとき</span></button>'
+    + '<button class="tile" id="tlMemo"><img src="'+IC_MEMO+'" alt=""><span>記録する</span></button>'
     + '</div>';
+  if(sbMemoOpen){
+    h += '<div class="card"><div class="kicker">その場でメモ</div>'
+      + '<textarea id="sbMemoInp" rows="3" placeholder="対応メモを1件書きます（記録に残ります）"></textarea>'
+      + sbMicHTML('sbMemoMic')
+      + '<button class="btn" id="sbMemoSave">記録する</button>'
+      + '<button class="chip" id="sbMemoCancel">キャンセル</button></div>';
+  }
   $main.innerHTML = h;
+  /* ---- bind: 今日カード ---- */
+  const fs = document.getElementById('sbFocusSave'); if(fs) fs.addEventListener('click', sbSaveFocus);
+  if(SB_VOICE) bindMic('sbFocusMic', 'sbFocusInp');
+  const fe = document.getElementById('sbFocusEdit'); if(fe) fe.addEventListener('click', ()=>{ sbEditFocus = true; sbRender(); });
+  const fc = document.getElementById('sbFocusCancel'); if(fc) fc.addEventListener('click', ()=>{ sbEditFocus = false; sbRender(); });
+  const tr = document.getElementById('sbToRecords'); if(tr) tr.addEventListener('click', ()=>go('records'));
+  const ts = document.getElementById('sbToSched'); if(ts) ts.addEventListener('click', ()=>{ const el = document.getElementById('schedSec'); if(el) el.scrollIntoView({behavior:'smooth'}); });
+  const ao = document.getElementById('sbAdvOpen'); if(ao && f && f.adviceId) ao.addEventListener('click', ()=>{ typeReturn = {view:'today', arg:null}; go('type', f.adviceId); });
+  /* ---- bind: スケジュール ---- */
+  const pg = document.getElementById('sbProfGo'); if(pg) pg.addEventListener('click', ()=>go('profile', 3));
+  document.querySelectorAll('.schedhead').forEach(el=>{ el.addEventListener('click', ()=>{ const hh = +el.dataset.hour; sbOpenHour = (sbOpenHour===hh ? null : hh); sbRender(); }); });
+  document.querySelectorAll('[data-scene]').forEach(el=>{ el.addEventListener('click', ()=>{ sbSetSlot(td, +el.dataset.hour, {scene:el.dataset.scene, text:el.dataset.label}); sbRender(); }); });
+  const stx = document.getElementById('sbSlotText');
+  if(stx) stx.addEventListener('change', ()=>{ if(sbOpenHour!==null) sbSetSlot(td, sbOpenHour, {text:stx.value.trim()}); });
+  if(SB_VOICE) bindMic('sbSlotMic', 'sbSlotText');
+  document.querySelectorAll('[data-done]').forEach(el=>{ el.addEventListener('click', ()=>{ const hh = +el.dataset.done; const slot = sbSlot(td, hh); const done = !(slot && slot.done); sbSetSlot(td, hh, {done:done, doneAt:(done ? pad((new Date()).getHours())+':'+pad((new Date()).getMinutes()) : null)}); if(!done && sbTabHour===hh) sbTabHour = null; sbRender(); }); });
+  document.querySelectorAll('[data-tab]').forEach(el=>{ el.addEventListener('click', ()=>{ const hh = +el.dataset.tab; sbTabHour = (sbTabHour===hh ? null : hh); sbRender(); }); });
+  document.querySelectorAll('[data-advtype]').forEach(el=>{ el.addEventListener('click', ()=>{ typeReturn = {view:'today', arg:null}; go('type', el.dataset.advtype); }); });
+  /* ---- bind: タイル ---- */
   document.getElementById('tlToday').addEventListener('click', ()=>{ if(t){ typeReturn = {view:'today', arg:null}; go('type', t.id); } else go('profile', 0); });
-  document.getElementById('tlExplore').addEventListener('click', ()=>go('explore'));
   document.getElementById('tlEmergency').addEventListener('click', ()=>go('emergency'));
+  document.getElementById('tlMemo').addEventListener('click', ()=>{ sbMemoOpen = !sbMemoOpen; sbRender(); const inp = document.getElementById('sbMemoInp'); if(inp) inp.focus(); });
+  const ms = document.getElementById('sbMemoSave');
+  if(ms) ms.addEventListener('click', ()=>{
+    const inp = document.getElementById('sbMemoInp'); const text = inp ? (inp.value||'').trim() : '';
+    if(!text){ toast('メモを入力してください'); return; }
+    const r = dayRec(td); if(!r.memos) r.memos = [];
+    r.memos.push({text:text, at:pad((new Date()).getHours())+':'+pad((new Date()).getMinutes())});
+    save(K.records, records);
+    sbMemoOpen = false; toast('記録しました'); sbRender();
+  });
+  const mc = document.getElementById('sbMemoCancel'); if(mc) mc.addEventListener('click', ()=>{ sbMemoOpen = false; sbRender(); });
+  if(SB_VOICE) bindMic('sbMemoMic', 'sbMemoInp');
 }
 
 /* ---------- 緊急入口（HRM-01 初動＋HRM-04 窓口の表示） ---------- */
