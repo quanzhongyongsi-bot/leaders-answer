@@ -1855,12 +1855,12 @@ const SB_STANDALONE = !!((window.matchMedia && window.matchMedia('(display-mode:
 const SB_VOICE = !SB_STANDALONE && !!((window.SpeechRecognition || window.webkitSpeechRecognition));
 const SCENE_COLORS = {meeting:'#2f6fb2', one_on_one:'#2e9e5f', feedback_correction:'#d97706', coaching_guidance:'#7c5cbf', claim_customer:'#b03a5b', morning_briefing:'#c78f06', night_review:'#3b4a8c'};
 const SCENE_KW = {
-  meeting:['会議','打ち合わせ','打合せ','ミーティング','会合','役員会'],
-  one_on_one:['1on1','面談','個別','個人面談'],
-  feedback_correction:['注意','叱','ミス','失敗','指摘'],
-  coaching_guidance:['教育','育成','新人','教える','研修','指導'],
-  claim_customer:['クレーム','苦情','お客様','お客','カスハラ','謝罪','トラブル'],
-  morning_briefing:['朝礼','申し送り','申送','ブリーフィング','朝の会'],
+  meeting:['会議','打ち合わせ','打合せ','ミーティング','会合','役員会','議題','決まら','意見を言','意見が出','発言','黙る','沈黙','同調','結論が出','報告会'],
+  one_on_one:['1on1','面談','個別','個人面談','二人で話','話を聞く','相談に乗','1対1'],
+  feedback_correction:['注意','叱','ミス','失敗','指摘','怒る','言い方','きつく','同じミス','繰り返す','繰り返し','間違い','ヒヤリハット','注意したい','直してほしい','直らない','部下'],
+  coaching_guidance:['教育','育成','新人','教える','研修','指導','後輩','先輩','任せる','任せ','若手','未経験','実習','見習い','一人前','教え方','部下'],
+  claim_customer:['クレーム','苦情','お客様','お客','カスハラ','謝罪','トラブル','患者','利用者','ご家族','家族','接客','応対','対応','窓口','受付','電話対応','順番待ち','待ち時間','待たせ','不安','イライラ','怒り','要望','相談','説明','申し出','来客','納品先','得意先','近隣','口コミ'],
+  morning_briefing:['朝礼','申し送り','申送','ブリーフィング','朝の会','引き継ぎ','引継','点呼','危険予知','朝の確認'],
   night_review:['振り返り','反省']
 };
 const IC_MEMO = 'data:image/svg+xml;utf8,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%20100%20100%27%3E%3Crect%20width=%27100%27%20height=%27100%27%20rx=%2722%27%20fill=%27%230e7c86%27/%3E%3Crect%20x=%2728%27%20y=%2720%27%20width=%2736%27%20height=%2748%27%20rx=%274%27%20fill=%27%23fff%27/%3E%3Cpath%20d=%27M35%2034h22M35%2044h22M35%2054h14%27%20stroke=%27%230e7c86%27%20stroke-width=%274.5%27%20stroke-linecap=%27round%27/%3E%3Cpath%20d=%27M58%2062l14-14%206%206-14%2014-9%203z%27%20fill=%27%23ffd166%27%20stroke=%27%23fff%27%20stroke-width=%272.5%27%20stroke-linejoin=%27round%27/%3E%3C/svg%3E';
@@ -1871,11 +1871,55 @@ function sbFocus(){ const f = morning && morning.focus; return (f && f.date===to
 function sbTimeMin(s){ const m = /^(\d{1,2}):(\d{2})/.exec(s||''); return m ? (+m[1])*60 + (+m[2]) : null; }
 function sbRender(){ const y = window.scrollY; go('today'); window.scrollTo(0, y); }
 function sbHasAnyRecord(){ return Object.keys(records).some(ds=>records[ds] && records[ds].review); }
+/* 語の切り出し（型名・提示条件から、型固有の照合語を作る） */
+function sbSplitWords(s){
+  return (s||'').replace(/[（）()・／\/「」『』【】]/g,' ').split(/[\s、,。はがをにへとのもやからまでし]+/).map(w=>w.trim()).filter(w=>w.length>=2);
+}
+function sbShowCondKeywords(t){
+  const out = new Set();
+  ((t.showCond||'').match(/「([^」]+)」/g)||[]).forEach(q=>{
+    const inner = q.slice(1,-1);
+    if(inner.length>=2) out.add(inner);
+    sbSplitWords(inner).forEach(w=>out.add(w));
+  });
+  return [...out];
+}
+/* 型固有の照合語（場面キーワードは除く。場面の語は sbSceneHits で別に数える） */
 function sbTypeKeywords(t){
-  const kws = new Set(SCENE_KW[t.scene]||[]);
-  if(SCENE_LABEL[t.scene]) kws.add(SCENE_LABEL[t.scene]);
-  (t.name||'').replace(/[（）()・／\/「」]/g,' ').split(/\s+/).forEach(w=>{ if(w.length>=2) kws.add(w); });
-  return [...kws];
+  const sceneAll = new Set();
+  Object.keys(SCENE_KW).forEach(sc=>(SCENE_KW[sc]||[]).forEach(w=>sceneAll.add(w)));
+  const kws = new Set();
+  sbSplitWords(t.name).forEach(w=>kws.add(w));
+  sbShowCondKeywords(t).forEach(w=>kws.add(w));
+  if(t.situation) sbSplitWords(t.situation).forEach(w=>{ if(w.length>=3) kws.add(w); });
+  if(SCENE_LABEL[t.scene]) kws.delete(SCENE_LABEL[t.scene]);
+  sceneAll.forEach(w=>kws.delete(w));
+  return [...kws].filter(w=>w.length>=2);
+}
+function sbMatchedWords(text, kws){ const out = []; if(!text) return out; kws.forEach(k=>{ if(k && text.indexOf(k)>=0 && out.indexOf(k)<0) out.push(k); }); return out; }
+/* 入力文がどの場面に結びつくか（場面→結びついた語の配列） */
+function sbSceneHits(text){
+  const hits = {};
+  Object.keys(SCENE_KW).forEach(sc=>{ if(sc==='night_review') return; const w = sbMatchedWords(text, SCENE_KW[sc]); if(w.length) hits[sc] = w; });
+  return hits;
+}
+/* 場面ごとの代表型の優先順（同点のとき・場面えらびで型固有の一致が無いときに使う） */
+const SB_SCENE_REP = {
+  meeting:['MTG-01','MTG-02','MTG-03'],
+  one_on_one:['ONE-01','ONE-02','ONE-03'],
+  feedback_correction:['FBK-01','FBK-02','FBK-03','FBK-04','FBK-05'],
+  coaching_guidance:['COA-01','COA-02','COA-04','COA-03','COA-05'],
+  claim_customer:['CLM-01','CLM-03','CLM-04','CLM-06','CLM-08'],
+  morning_briefing:['BRF-01','BRF-02','BRF-03']
+};
+function sbRepRank(t){ const l = SB_SCENE_REP[t.scene]||[]; const i = l.indexOf(t.id); return i>=0 ? i : 100; }
+function sbJobSpecific(t){ const j = t.sel && t.sel.jobs; return (j && j.length && j[0]!=='共通' && j.length<=2) ? 0 : 1; }
+/* 候補の優劣: スコア→場面の代表順→職種専用の型→（同条件なら先勝ち） */
+function sbBetter(a, b){
+  if(a.score!==b.score) return a.score>b.score;
+  const ra = sbRepRank(a.t), rb = sbRepRank(b.t); if(ra!==rb) return ra<rb;
+  const ja = sbJobSpecific(a.t), jb = sbJobSpecific(b.t); if(ja!==jb) return ja<jb;
+  return false;
 }
 function sbMatchCount(text, kws){ let n=0; if(!text) return 0; kws.forEach(k=>{ if(k && text.indexOf(k)>=0) n++; }); return n; }
 function sbPastSceneDays(scene){
@@ -1888,36 +1932,81 @@ function sbPastSceneDays(scene){
   });
   return out;
 }
-/* 一言アドバイス生成（設計案§4: ルールベース。理由を付けられない助言は出さない） */
+/* 一言アドバイス生成（設計案§4: ルールベース。理由を付けられない助言は出さない）
+   2026-12-01 改良: 場面判定に日常語を増やし、結びついた語を理由に明示する。
+   入力と結びつかず、過去記録の後押しも無い場合は、無関係な型を出さず「場面えらび」状態を返す */
 function sbGenAdvice(text){
   const cands = morningCandidates();
   if(!cands.length) return null;
   const focusItems = (focusData && focusData.items) || [];
+  const sHits = sbSceneHits(text);
   let best = null;
   cands.forEach(t=>{
-    const kws = sbTypeKeywords(t);
-    let score = 0;
-    const n1 = sbMatchCount(text, kws);
-    if(n1>0) score += n1*3;
+    const ownKws = sbTypeKeywords(t);
+    const ownWords = sbMatchedWords(text, ownKws);
+    const sceneWords = sHits[t.scene] || [];
+    let score = ownWords.length*5 + sceneWords.length*3;
     let fHit = null;
-    focusItems.forEach(fi=>{ if(!fHit && sbMatchCount(fi, kws)>0) fHit = fi; });
-    if(fHit) score += 2;
+    const allKws = (SCENE_KW[t.scene]||[]).concat(ownKws);
+    focusItems.forEach(fi=>{ if(!fHit && sbMatchCount(fi, allKws)>0) fHit = fi; });
+    if(fHit && (ownWords.length>0 || sceneWords.length>0)) score += 2; else fHit = null;
     const past = sbPastSceneDays(t.scene);
     if(past.length) score += 100;
-    if(score>0 && (!best || score>best.score)) best = {t:t, score:score, n1:n1, fHit:fHit, past:past};
+    if(score<=0) return;
+    const cand = {t:t, score:score, ownWords:ownWords, sceneWords:sceneWords, fHit:fHit, past:past};
+    if(!best || sbBetter(cand, best)) best = cand;
   });
-  if(best){
-    const reasons = [];
-    if(best.past.length) reasons.push('あなたの記録に、同じ場面（'+(SCENE_LABEL[best.t.scene]||'')+'）の対応メモがあります');
-    if(best.n1>0) reasons.push('今朝の重点事項「'+text+'」から');
-    if(best.fHit) reasons.push('あなたの重点事項「'+best.fHit+'」から');
-    return {type:best.t, reason:reasons.slice(0,2).join('／'), fromRecord:best.past.length>0, level:(best.past.length?'高':'中')};
+  if(!best) return {needScene:true};
+  const words = [];
+  best.sceneWords.concat(best.ownWords).forEach(w=>{ if(words.indexOf(w)<0 && words.length<3) words.push(w); });
+  const reasons = [];
+  if(best.past.length) reasons.push('あなたの記録に、同じ場面（'+(SCENE_LABEL[best.t.scene]||'')+'）の対応メモがあります');
+  if(words.length) reasons.push('今朝の重点事項の'+words.map(w=>'「'+w+'」').join('')+'という言葉から、'+(SCENE_LABEL[best.t.scene]||'')+'の場面の型を選びました');
+  if(best.fHit) reasons.push('あなたの重点事項「'+best.fHit+'」から');
+  return {type:best.t, reason:reasons.slice(0,2).join('／'), fromRecord:best.past.length>0, level:(best.past.length?'高':'中'), words:words};
+}
+/* 場面えらびで選ばれた場面からアドバイスを作る（型固有の一致→無ければ場面の代表型） */
+function sbAdviceForScene(text, scene){
+  const cands = morningCandidates().filter(t=>t.scene===scene);
+  if(!cands.length) return null;
+  let best = null;
+  cands.forEach(t=>{
+    const ownWords = sbMatchedWords(text, sbTypeKeywords(t));
+    const cand = {t:t, score:ownWords.length*5, ownWords:ownWords};
+    if(!best || sbBetter(cand, best)) best = cand;
+  });
+  let reason = '選んだ場面「'+(SCENE_LABEL[scene]||'')+'」から選びました';
+  if(best.ownWords.length) reason += '／重点事項の'+best.ownWords.slice(0,2).map(w=>'「'+w+'」').join('')+'にも結びつく型です';
+  return {type:best.t, reason:reason, fromRecord:false, level:null};
+}
+function sbSceneChoices(){
+  const have = new Set(morningCandidates().map(t=>t.scene));
+  return SCENES.filter(s=>s.key!=='night_review' && have.has(s.key));
+}
+function sbScenePickHTML(){
+  let h = '<div class="advbox"><div class="kicker">今日の一言アドバイス</div>'
+    + '<p style="margin:6px 0;">言葉だけでは場面を決めきれませんでした。いちばん近い場面を選んでください。</p><div>';
+  sbSceneChoices().forEach(s=>{ h += '<button class="chip" data-sb-scene="'+esc(s.key)+'" style="margin:0 6px 6px 0;">'+esc(s.label)+'</button>'; });
+  h += '</div></div>';
+  return h;
+}
+function sbChooseScene(scene){
+  const f = sbFocus();
+  if(!f || !morning.focus) return;
+  const adv = sbAdviceForScene(f.text, scene);
+  morning.focus.sceneChoice = scene;
+  if(adv){
+    morning.focus.adviceId = adv.type.id;
+    morning.focus.reason = adv.reason;
+    morning.focus.fromRecord = adv.fromRecord;
+    morning.focus.level = adv.level;
+    morning.focus.needScene = false;
   }
-  const mt = (morning && morning.date===todayStr() && morning.typeId) ? TYPE_BY_ID[morning.typeId] : null;
-  if(mt) return {type:mt, reason:'今朝の重点事項からは特定の場面に結びつかなかったため、あなたの関心・職種から選んだ「今日の型」を表示しています', fromRecord:false, level:null};
-  return null;
+  save(K.morning, morning);
+  sbRender();
 }
 function sbAdviceHTML(f){
+  if(f.needScene && !f.adviceId) return sbScenePickHTML();
   const t = f.adviceId ? TYPE_BY_ID[f.adviceId] : null;
   if(!t) return '';
   let h = '<div class="advbox"><div class="kicker">今日の一言アドバイス</div>'
@@ -1938,7 +2027,7 @@ function sbSaveFocus(){
   if(!text){ toast('重点事項を入力してください'); return; }
   pickMorning();
   const adv = sbGenAdvice(text);
-  morning.focus = {date:todayStr(), text:text, adviceId:(adv?adv.type.id:null), reason:(adv?adv.reason:''), fromRecord:(adv?adv.fromRecord:false), level:(adv?adv.level:null)};
+  morning.focus = {date:todayStr(), text:text, adviceId:(adv&&adv.type?adv.type.id:null), reason:(adv&&adv.type?adv.reason:''), fromRecord:(adv&&adv.type?adv.fromRecord:false), level:(adv&&adv.type?adv.level:null), needScene:!!(adv&&adv.needScene), sceneChoice:null};
   save(K.morning, morning);
   sbEditFocus = false;
   toast('今日の重点事項を保存しました');
@@ -2091,6 +2180,7 @@ function renderToday(){
   const tr = document.getElementById('sbToRecords'); if(tr) tr.addEventListener('click', ()=>go('records'));
   const ts = document.getElementById('sbToSched'); if(ts) ts.addEventListener('click', ()=>{ const el = document.getElementById('schedSec'); if(el) el.scrollIntoView({behavior:'smooth'}); });
   const ao = document.getElementById('sbAdvOpen'); if(ao && f && f.adviceId) ao.addEventListener('click', ()=>{ typeReturn = {view:'today', arg:null}; go('type', f.adviceId); });
+  document.querySelectorAll('[data-sb-scene]').forEach(el=>{ el.addEventListener('click', ()=>sbChooseScene(el.dataset.sbScene)); });
   /* ---- bind: スケジュール ---- */
   const pg = document.getElementById('sbProfGo'); if(pg) pg.addEventListener('click', ()=>go('profile', 3));
   document.querySelectorAll('.schedhead').forEach(el=>{ el.addEventListener('click', ()=>{ const hh = +el.dataset.hour; sbOpenHour = (sbOpenHour===hh ? null : hh); sbRender(); }); });
