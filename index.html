@@ -3058,17 +3058,17 @@ function renderToday(){
   const tr = document.getElementById('sbToRecords'); if(tr) tr.addEventListener('click', ()=>go('records'));
   const ts = document.getElementById('sbToSched'); if(ts) ts.addEventListener('click', ()=>{ const el = document.getElementById('schedSec'); if(el) el.scrollIntoView({behavior:'smooth'}); });
   const ao = document.getElementById('sbAdvOpen'); if(ao && f && f.adviceId) ao.addEventListener('click', ()=>{ typeReturn = {view:'today', arg:null}; go('type', f.adviceId); });
-  document.querySelectorAll('[data-sb-sit]').forEach(el=>{ el.addEventListener('click', ()=>sbChooseSituation(el.dataset.sbSit)); });
+  $main.querySelectorAll('[data-sb-sit]').forEach(el=>{ el.addEventListener('click', ()=>sbChooseSituation(el.dataset.sbSit)); });
   /* ---- bind: スケジュール ---- */
   const pg = document.getElementById('sbProfGo'); if(pg) pg.addEventListener('click', ()=>go('profile', 3));
-  document.querySelectorAll('.schedhead').forEach(el=>{ el.addEventListener('click', ()=>{ const hh = +el.dataset.hour; sbOpenHour = (sbOpenHour===hh ? null : hh); sbRender(); }); });
-  document.querySelectorAll('[data-scene]').forEach(el=>{ el.addEventListener('click', ()=>{ sbSetSlot(td, +el.dataset.hour, {scene:el.dataset.scene, text:el.dataset.label}); sbRender(); }); });
+  $main.querySelectorAll('.schedhead').forEach(el=>{ el.addEventListener('click', ()=>{ const hh = +el.dataset.hour; sbOpenHour = (sbOpenHour===hh ? null : hh); sbRender(); }); });
+  $main.querySelectorAll('[data-scene]').forEach(el=>{ el.addEventListener('click', ()=>{ sbSetSlot(td, +el.dataset.hour, {scene:el.dataset.scene, text:el.dataset.label}); sbRender(); }); });
   const stx = document.getElementById('sbSlotText');
   if(stx) stx.addEventListener('change', ()=>{ if(sbOpenHour!==null) sbSetSlot(td, sbOpenHour, {text:stx.value.trim()}); });
   if(SB_VOICE) bindMic('sbSlotMic', 'sbSlotText');
-  document.querySelectorAll('[data-done]').forEach(el=>{ el.addEventListener('click', ()=>{ const hh = +el.dataset.done; const slot = sbSlot(td, hh); const done = !(slot && slot.done); sbSetSlot(td, hh, {done:done, doneAt:(done ? pad((new Date()).getHours())+':'+pad((new Date()).getMinutes()) : null)}); if(!done && sbTabHour===hh) sbTabHour = null; sbRender(); }); });
-  document.querySelectorAll('[data-tab]').forEach(el=>{ el.addEventListener('click', ()=>{ const hh = +el.dataset.tab; sbTabHour = (sbTabHour===hh ? null : hh); sbRender(); }); });
-  document.querySelectorAll('[data-advtype]').forEach(el=>{ el.addEventListener('click', ()=>{ typeReturn = {view:'today', arg:null}; go('type', el.dataset.advtype); }); });
+  $main.querySelectorAll('[data-done]').forEach(el=>{ el.addEventListener('click', ()=>{ const hh = +el.dataset.done; const slot = sbSlot(td, hh); const done = !(slot && slot.done); sbSetSlot(td, hh, {done:done, doneAt:(done ? pad((new Date()).getHours())+':'+pad((new Date()).getMinutes()) : null)}); if(!done && sbTabHour===hh) sbTabHour = null; sbRender(); }); });
+  $main.querySelectorAll('[data-tab]').forEach(el=>{ el.addEventListener('click', ()=>{ const hh = +el.dataset.tab; sbTabHour = (sbTabHour===hh ? null : hh); sbRender(); }); });
+  $main.querySelectorAll('[data-advtype]').forEach(el=>{ el.addEventListener('click', ()=>{ typeReturn = {view:'today', arg:null}; go('type', el.dataset.advtype); }); });
   /* ---- bind: タイル ---- */
   document.getElementById('tlToday').addEventListener('click', ()=>{ if(t){ typeReturn = {view:'today', arg:null}; go('type', t.id); } else go('profile', 0); });
   document.getElementById('tlEmergency').addEventListener('click', ()=>go('emergency'));
