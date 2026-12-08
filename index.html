@@ -238,6 +238,18 @@ body.hasbg #main .todaycard{background:rgba(238,247,238,.96);}
 .advtab{display:block; width:100%; text-align:center; border:none; border-radius:10px; padding:9px 12px; margin:-2px 0 10px; color:#fff; font-size:.85rem; font-weight:700; font-family:var(--sans); cursor:pointer; box-shadow:0 2px 6px rgba(20,24,50,.25);}
 
 </style>
+
+<style>
+/* ==== 全アプリ共通の基本方式（2026-12-08）: 初回説明・ページ最下部ボタン・月替わり背景 ==== */
+.lafoot{margin:28px 0 10px; display:flex; flex-direction:column; gap:10px;}
+.lahomebtn{display:block; width:100%; padding:15px; font-size:1rem; font-weight:600; font-family:var(--sans); color:#fff; background:var(--navy); border:1px solid var(--navy); border-radius:12px; cursor:pointer;}
+.lahelpbtn{display:block; width:100%; padding:13px; font-size:.95rem; font-family:var(--sans); color:var(--navy); background:var(--gold-soft); border:1px solid #d9c9a3; border-radius:12px; cursor:pointer;}
+#laHelpOv{position:fixed; inset:0; background:rgba(32,36,61,.55); z-index:200; display:none; align-items:center; justify-content:center; padding:20px;}
+.lahelp-panel{background:#fff; border-radius:16px; max-width:520px; width:100%; max-height:82vh; overflow:auto; padding:24px 22px;}
+.lahelp-title{font-family:var(--serif); font-size:1.25rem; font-weight:600; color:var(--navy); margin-bottom:10px; letter-spacing:.04em;}
+.lahelp-body{font-size:17.5px; line-height:1.85; color:var(--ink); white-space:pre-wrap;}
+header.app .rule{background:var(--maccent, var(--gold));}
+</style>
 </head>
 <body>
 <div id="app">
@@ -1679,7 +1691,27 @@ const IC_EMERGENCY = 'data:image/svg+xml;utf8,%3Csvg%20xmlns=%27http://www.w3.or
 function load(key, def){ try{ const v = localStorage.getItem(key); return v ? JSON.parse(v) : def; }catch(e){ return def; } }
 function save(key, val){ try{ localStorage.setItem(key, JSON.stringify(val)); }catch(e){} }
 let ui = load('la_ui', {bg:'clouds'});
-function applyBg(){ const b = BGS.find(x=>x.key===ui.bg) || BGS[0]; if(b.file){ document.documentElement.style.setProperty('--bgimg', 'url("'+b.file+'")'); document.body.classList.add('hasbg'); document.body.classList.toggle('bgdark', !!b.dark); } else { document.documentElement.style.setProperty('--bgimg', 'none'); document.body.classList.remove('hasbg'); document.body.classList.remove('bgdark'); } }
+/* 月替わり背景（全アプリ共通の基本方式 2026-12-08）: 手動で選んでいない間は、今の月に合う背景と差し色を自動で使う。
+   photo は将来の写真背景の差し込み口。ファイル名を入れれば、その月の背景を写真に差し替えられる（今回は未使用=null）。 */
+const MONTHLY_BG = {
+  1:{bg:'dec_frost', accent:'#7d8aa5', label:'霜の結晶と朝の光', photo:null},
+  2:{bg:'dec_snowtown', accent:'#7d8aa5', label:'雪の温泉街', photo:null},
+  3:{bg:'clouds', accent:'#7a9a7d', label:'入道雲と都市', photo:null},
+  4:{bg:'bubbles', accent:'#a58a9c', label:'虹のバブル', photo:null},
+  5:{bg:'wave', accent:'#5f8a8b', label:'光の波', photo:null},
+  6:{bg:'clouds', accent:'#5f7f9a', label:'入道雲と都市', photo:null},
+  7:{bg:'wave', accent:'#4f7fa5', label:'光の波', photo:null},
+  8:{bg:'particles', accent:'#4a4a7a', label:'星の流れ', photo:null},
+  9:{bg:'dunes', accent:'#8a7a5f', label:'青い砂丘', photo:null},
+  10:{bg:'bubbles', accent:'#9a7a4f', label:'虹のバブル', photo:null},
+  11:{bg:'dec_window', accent:'#8a6d3b', label:'冬の窓辺', photo:null},
+  12:{bg:'dec_illumination', accent:'#8a6d3b', label:'冬のイルミネーション', photo:null}
+};
+function monthlyBg(){ return MONTHLY_BG[(new Date()).getMonth()+1] || null; }
+function currentBgKey(){ if(ui.bgManual) return ui.bg; const mb = monthlyBg(); return mb ? mb.bg : ui.bg; }
+/* 既存ユーザーの移行: la_ui が保存済み＝背景を選んだことがあるので、その選択を「手動」として引き継ぐ */
+if(ui.bgManual===undefined){ ui.bgManual = !!localStorage.getItem('la_ui'); }
+function applyBg(){ const b = BGS.find(x=>x.key===currentBgKey()) || BGS[0]; const mb = monthlyBg(); if(mb && mb.accent) document.documentElement.style.setProperty('--maccent', mb.accent); if(b.file){ document.documentElement.style.setProperty('--bgimg', 'url("'+b.file+'")'); document.body.classList.add('hasbg'); document.body.classList.toggle('bgdark', !!b.dark); } else { document.documentElement.style.setProperty('--bgimg', 'none'); document.body.classList.remove('hasbg'); document.body.classList.remove('bgdark'); } }
 let profile = load(K.profile, null);
 let records = load(K.records, {});
 let rotation = load(K.rotation, {shown:{}});
@@ -1771,6 +1803,7 @@ function render(){
   else if(v==='jobs') renderJobs();
   else if(v==='scene') renderScene(window.__arg);
   else if(v==='proftile') renderProfTile(window.__arg);
+  laAfterRender(v);
 }
 
 /* ---------- morning selection (06 0-2 の単純ルール) ---------- */
@@ -3789,16 +3822,73 @@ function renderGrowth(){
 /* ---------- 背景（折り畳み式の選択コーナー） ---------- */
 let bgFoldOpen = false;
 function renderBackgrounds(){
-  const cur = BGS.find(x=>x.key===ui.bg) || BGS[0];
+  const cur = BGS.find(x=>x.key===currentBgKey()) || BGS[0];
+  const mb = monthlyBg();
   let h = '<button class="back" id="bk">← 戻る</button><h1 class="page">背景</h1>';
   h += '<details class="fold" id="bgFold"'+(bgFoldOpen?' open':'')+'><summary>背景を選ぶ（現在: '+esc(cur.label)+'）</summary>'
     + '<div class="card">'
-    + '<p class="small" style="margin-top:0;">好きな背景を選べます。新しい背景は、毎月追加されます。</p>'
+    + '<p class="small" style="margin-top:0;">背景は月ごとに自動で切り替わります（今月: '+esc(mb?mb.label:'')+'）。好きな背景を選ぶと、その背景に固定されます。'+(ui.bgManual?' 今は、あなたが選んだ背景です。':'')+'</p>' + (ui.bgManual ? '<button class="btn ghost small" id="bgAuto">月替わりの自動に戻す</button>' : '')
     + '<div class="bggrid">' + BGS.map(b=>'<button data-bg="'+b.key+'" class="'+(ui.bg===b.key?'on':'')+'">'+(b.file?'<img src="'+b.file+'" alt="">':'<span class="none">なし</span>')+'<span class="bl">'+esc(b.label)+'</span></button>').join('') + '</div></div></details>';
   $main.innerHTML = h;
   document.getElementById('bk').addEventListener('click', ()=>setTab('settings'));
   const fd = document.getElementById('bgFold'); if(fd) fd.addEventListener('toggle', ()=>{ bgFoldOpen = fd.open; });
-  $main.querySelectorAll('[data-bg]').forEach(b=>b.addEventListener('click', ()=>{ ui.bg=b.dataset.bg; save('la_ui', ui); applyBg(); renderBackgrounds(); }));
+  $main.querySelectorAll('[data-bg]').forEach(b=>b.addEventListener('click', ()=>{ ui.bg=b.dataset.bg; ui.bgManual=true; save('la_ui', ui); applyBg(); renderBackgrounds(); }));
+  const ba = document.getElementById('bgAuto'); if(ba) ba.addEventListener('click', ()=>{ ui.bgManual=false; save('la_ui', ui); applyBg(); renderBackgrounds(); });
+}
+
+
+/* ==== 全アプリ共通の基本方式（2026-12-08）: コーナー初回説明＋再表示ボタン ====
+   初めて開いたコーナーだけ自動で説明を出す。見た記録は専用キー la_help_seen に分けて保存する。 */
+const LA_HELP_KEY = 'la_help_seen';
+const HELP_CORNERS = {today:'today', review:'today', emergency:'emergency', type:'type', guide:'guide', relations:'relations', growth:'growth', records:'records', day:'records', weekly:'records', explore:'explore', scene:'scene', checklist:'checklist', profile:'profile', settings:'settings', gaps:'settings', jobs:'settings', about:'settings', terms:'settings', typedata:'settings', backgrounds:'settings', datamanage:'settings', proftile:'settings'};
+const HELP_TEXTS = {
+  today:{title:'今日（指標）', body:'今日の重点事項を1つ書くと、それに合った備えの答えが返ってきます。\nその下のスケジュールでは、時間帯ごとに場面を置いて備えることもできます。\nタイルは「今日の備え」「困ったとき」「記録する」の3つだけに絞ってあります。'},
+  emergency:{title:'困ったとき', body:'安全に関わる場面の初動と、相談できる窓口をまとめたページです。\n迷ったら、型より先に安全の確保と、ここに載っている窓口への相談を優先してください。\n110番・119番へは、このページからそのまま発信できます。'},
+  type:{title:'型の詳細', body:'1つの場面への向き合い方を、手順・言い方の例・注意点に分けて示すページです。\n出典と根拠の格付けが付いているので、なぜそう言えるかも確かめられます。\n全部をそのまま真似るのではなく、自分の現場に合う部分から使ってください。'},
+  guide:{title:'導き', body:'関わる人物を1人ずつ見て、「今日のこの人への対応」を出すページです。\n初回入力で入れた人数に合わせて、その人数分の枠がここに用意されます。\n部下がいない設定の場合は、上司・同僚・取引先との関わりのページになります。'},
+  relations:{title:'関係', body:'関わりのある人の中で、特に注意して見たい人物を扱うページです。\n経緯を踏まえた次の一手と、関係の様子を見るグラフで、力の入れどころを確かめます。\n「導き」より一歩踏み込んだ場面で使います。'},
+  growth:{title:'成長', body:'あなたの重点事項をもとに、成長の軸を示すページです。\n資格取得などの判断材料も、根拠と一緒に確かめられます。\n重点事項は「典拠」のプロフィールからいつでも変更できます。'},
+  records:{title:'記録', body:'その日の振り返りや、対応のメモを残すページです。\n書いた記録は、この端末の中にだけ保存されます。\n日ごとの記録と週のまとめを見返すことで、自分の対応の癖が見えてきます。'},
+  explore:{title:'探す・聞く', body:'困っている場面から、答えを探すページです。\nあなたの職業の現場の言葉で場面が並んでいるので、今の状況に近いものを選んでください。\n合う場面が見つかれば、その型と手順が開きます。'},
+  scene:{title:'場面の答え', body:'選んだ場面に使える型を並べたページです。\nあなたの職業に合う型が先に来るように並べています。\nチェック表もここから開けます。'},
+  checklist:{title:'チェック表', body:'場面ごとに、確認すべき項目を並べた表です。\n細かく入力するほど、その状況に合った型と手順が返ってきます。\n当てはまる項目だけ見れば大丈夫です。'},
+  profile:{title:'プロフィール', body:'あなたの立場・職業・関わる人数などを入れるページです。\nここでの入力に合わせて、アプリ全体の内容があなた向けに組み替わります。\n変わったことがあれば、ここからいつでも直せます。'},
+  settings:{title:'典拠・設定', body:'プロフィールの変更、背景、職業の切り替え、データの管理など、アプリの土台を整えるページです。\n名前の由来や約款の要点も、ここから読めます。\n普段は開かなくてよい、奥のページです。'}
+};
+const LA_TAB_VIEWS = ['today','guide','relations','growth','records','settings'];
+function laHelpSeen(){ return load(LA_HELP_KEY, {}); }
+function laHelpOverlay(){
+  let ov = document.getElementById('laHelpOv');
+  if(ov) return ov;
+  ov = document.createElement('div'); ov.id = 'laHelpOv';
+  ov.innerHTML = '<div class="lahelp-panel"><div class="lahelp-title"></div><div class="lahelp-body"></div><button class="btn lahelp-close">閉じる</button></div>';
+  document.body.appendChild(ov);
+  ov.querySelector('.lahelp-close').addEventListener('click', ()=>{ ov.style.display='none'; });
+  ov.addEventListener('click', e=>{ if(e.target===ov) ov.style.display='none'; });
+  return ov;
+}
+function laShowHelp(corner){
+  const t = HELP_TEXTS[corner]; if(!t) return;
+  const ov = laHelpOverlay();
+  ov.querySelector('.lahelp-title').textContent = t.title;
+  ov.querySelector('.lahelp-body').textContent = t.body;
+  ov.style.display = 'flex';
+  const seen = laHelpSeen();
+  if(!seen[corner]){ seen[corner] = 1; save(LA_HELP_KEY, seen); }
+}
+function laAfterRender(v){
+  const corner = HELP_CORNERS[v];
+  if(!corner || !HELP_TEXTS[corner]) return;
+  if(!(profile && profile.onboarded)) return; /* 初回入力の途中では邪魔をしない */
+  const foot = document.createElement('div'); foot.className = 'lafoot';
+  let html = '';
+  if(!LA_TAB_VIEWS.includes(v)) html += '<button class="lahomebtn" id="laHomeBtn">ホーム（今日）へもどる</button>';
+  html += '<button class="lahelpbtn" id="laHelpBtn">❓ このページの説明を見る</button>';
+  foot.innerHTML = html;
+  $main.appendChild(foot);
+  const hb = document.getElementById('laHomeBtn'); if(hb) hb.addEventListener('click', ()=>setTab('today'));
+  document.getElementById('laHelpBtn').addEventListener('click', ()=>laShowHelp(corner));
+  if(!laHelpSeen()[corner]) laShowHelp(corner);
 }
 
 const CHECKS_COUNT = CHECKLISTS.reduce((n,c)=>n+(c.items?c.items.length:0),0);
