@@ -3895,5 +3895,12 @@ const CHECKS_COUNT = CHECKLISTS.reduce((n,c)=>n+(c.items?c.items.length:0),0);
 if(!profile || !profile.onboarded){ window.__profileFrom='gate'; go('profile', 0); }
 else { const _miss = v3MissingSteps(); if(_miss.length){ window.__profileFrom='gate'; go('profile', _miss[0]); } else go('today'); }
 </script>
+<script>
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", function () {
+    navigator.serviceWorker.register("sw.js").catch(function () {});
+  });
+}
+</script>
 </body>
 </html>
